@@ -2,13 +2,18 @@ import { Router } from "express";
 import { z } from "zod";
 import { v4 as uuid } from "uuid";
 import { db, nowIso } from "../db/index.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
+import { requireAuth } from "../middleware/auth.js";
+import {
+  attachAdminPermissions,
+  requireModule,
+} from "../middleware/permissions.js";
 import { validate } from "../middleware/validate.js";
 import { writeAudit } from "../services/audit.js";
 
 const router = Router();
 router.use(requireAuth);
-router.use(requireRole("owner", "hr"));
+router.use(attachAdminPermissions);
+router.use(requireModule("hr"));
 
 function ensureScreening(applicationId, actorId) {
   const row = db

@@ -593,14 +593,25 @@ function PasswordChangeCard() {
     setBusy(true);
     setFieldErrors({});
     try {
-      await api.changePassword({ currentPassword, newPassword });
-      toast.success("Password saved. Use it next time you sign in.");
+      const data = await api.changePassword({ currentPassword, newPassword });
+      toast.success("Password saved. Sign in again on every device.");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setShowCurrent(false);
       setShowNew(false);
       setShowConfirm(false);
+      if (data?.signedOut) {
+        try {
+          sessionStorage.setItem(
+            "admin_session_end",
+            "password_changed"
+          );
+        } catch {
+          /* ignore */
+        }
+        window.location.href = "/admin/login";
+      }
     } catch (err) {
       const code = err?.data?.error || err?.message;
       if (code === "account_locked" || err?.status === 429) {

@@ -23,12 +23,21 @@ import {
   normalizePublicPath,
 } from "../lib/publicPath.js";
 import {
+  assertNotProbeBanned,
+  recordProbeStrikeFromRequest,
+} from "../services/probeBan.js";
+import {
   getActivePack,
   getPackPage,
   listPackPages,
 } from "../services/packs.js";
 
 const router = Router();
+
+router.use((req, res, next) => {
+  if (!assertNotProbeBanned(req, res)) return;
+  next();
+});
 
 const formLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -207,6 +216,7 @@ ${urls}
 router.get("/page", (req, res) => {
   const pagePath = normalizePublicPath(req.query.path || "/");
   if (!pagePath || !isSafePublicPath(pagePath)) {
+    recordProbeStrikeFromRequest(req);
     return res.status(400).json({ error: "invalid_path" });
   }
 
@@ -215,6 +225,7 @@ router.get("/page", (req, res) => {
 
   const row = getPackPage(pack.slug, pagePath);
   if (!row || row.status !== "published") {
+    recordProbeStrikeFromRequest(req);
     return res.status(404).json({ error: "not_found" });
   }
   return res.json({
@@ -463,6 +474,21 @@ router.post("/applications", applyLimiter, (req, res) => {
       return res.status(500).json({ error: "internal_error" });
     }
   });
+});
+
+const pageMissLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "too_many_attempts" },
+});
+
+/** Called by the SPA on 404 to count probe strikes (IP ban after 4 / 24h). */
+router.post("/page-miss", pageMissLimiter, (req, res) => {
+  if (!assertNotProbeBanned(req, res)) return;
+  recordProbeStrikeFromRequest(req);
+  return res.status(204).end();
 });
 
 export default router;

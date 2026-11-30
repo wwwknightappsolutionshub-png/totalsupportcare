@@ -18,6 +18,15 @@ function authErrorMessage(err) {
   if (code === "invalid_or_expired_token") {
     return "That reset link is invalid or has expired.";
   }
+  if (code === "invalid_or_expired_mfa" || code === "invalid_mfa_code") {
+    return "That code is invalid or has expired. Sign in again.";
+  }
+  if (code === "mfa_delivery_failed") {
+    return "Could not send the verification email. Try again later.";
+  }
+  if (code === "account_disabled") {
+    return "This account has been deactivated.";
+  }
   return "Invalid credentials or server unavailable.";
 }
 
@@ -37,6 +46,9 @@ export default function AdminLogin() {
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mfaChallengeId, setMfaChallengeId] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaEmail, setMfaEmail] = useState("");
 
   useEffect(() => {
     if (!params.get("token")) return;
@@ -55,6 +67,8 @@ export default function AdminLogin() {
       toast.error("Signed out after 5 minutes of inactivity.");
     } else if (reason === "replaced") {
       toast.error("Signed out — this account was opened on another device.");
+    } else if (reason === "password_changed") {
+      toast.success("Password updated. Sign in with your new password.");
     }
   }, [toast]);
 
@@ -73,7 +87,39 @@ export default function AdminLogin() {
     }
 
     try {
-      await api.login(parsed.data);
+      const data = await api.login(parsed.data);
+      if (data?.mfaRequired && data.challengeId) {
+        setMfaChallengeId(data.challengeId);
+        setMfaEmail(data.email || parsed.data.email);
+        setMode("mfa");
+        if (data.devMfaCode) {
+          setMfaCode(data.devMfaCode);
+          toast.success("Dev: MFA code filled from server.");
+        } else {
+          toast.success("Check your email for the 6-digit code.");
+        }
+        return;
+      }
+      toast.success("Signed in.");
+      navigate("/admin", { replace: true });
+    } catch (err) {
+      const msg = authErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onVerifyMfa(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.verifyMfa({
+        challengeId: mfaChallengeId,
+        code: mfaCode.trim(),
+      });
       toast.success("Signed in.");
       navigate("/admin", { replace: true });
     } catch (err) {
@@ -205,6 +251,47 @@ export default function AdminLogin() {
                 }}
               >
                 Forgot password?
+              </button>
+            </p>
+          </form>
+        ) : null}
+
+        {mode === "mfa" ? (
+          <form className="admin-login__card" onSubmit={onVerifyMfa} noValidate>
+            <h1>Verify your email</h1>
+            <p>
+              Enter the 6-digit code sent to <strong>{mfaEmail}</strong>. It
+              expires in 5 minutes and works once.
+            </p>
+            <label>
+              Verification code
+              <input
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                autoComplete="one-time-code"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
+                required
+                minLength={6}
+                maxLength={6}
+              />
+            </label>
+            {error ? <p className="admin-error">{error}</p> : null}
+            <button type="submit" disabled={busy}>
+              {busy ? "Verifying…" : "Complete sign in"}
+            </button>
+            <p className="admin-login__hint">
+              <button
+                type="button"
+                className="admin-linkish"
+                onClick={() => {
+                  setError("");
+                  setMode("login");
+                  setMfaCode("");
+                  setMfaChallengeId("");
+                }}
+              >
+                Start over
               </button>
             </p>
           </form>

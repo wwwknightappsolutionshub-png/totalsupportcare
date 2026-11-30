@@ -71,7 +71,22 @@ export const config = {
   auth: {
     maxFailedAttempts: Number(process.env.AUTH_MAX_FAILED_ATTEMPTS || 5),
     lockoutMs: Number(process.env.AUTH_LOCKOUT_MS || 30 * 60 * 1000),
-    resetTokenTtlMs: Number(process.env.AUTH_RESET_TOKEN_TTL_MS || 30 * 60 * 1000),
+    resetTokenTtlMs: Number(process.env.AUTH_RESET_TOKEN_TTL_MS || 15 * 60 * 1000),
+    mfaCodeTtlMs: Number(process.env.AUTH_MFA_TTL_MS || 5 * 60 * 1000),
+    /** Admin JWT + session cookie lifetime (short-lived). */
+    sessionTtlMs: Number(process.env.AUTH_SESSION_TTL_MS || 15 * 60 * 1000),
+    mfaMaxAttempts: Number(process.env.AUTH_MFA_MAX_ATTEMPTS || 5),
+  },
+  smtp: {
+    host: process.env.SMTP_HOST || "",
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: process.env.SMTP_SECURE === "true",
+    user: process.env.SMTP_USER || "",
+    pass: process.env.SMTP_PASS || "",
+    from:
+      process.env.SMTP_FROM ||
+      process.env.SMTP_USER ||
+      "noreply@totalsupportcare.co.uk",
   },
   turnstile: {
     siteKey: process.env.TURNSTILE_SITE_KEY || "",
@@ -137,6 +152,26 @@ if (config.isProd && !config.turnstile.enabled) {
   throw new Error(
     "TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are required in production"
   );
+}
+
+config.smtp.enabled = Boolean(config.smtp.host && config.smtp.from);
+
+if (config.isProd && !config.smtp.enabled) {
+  throw new Error(
+    "SMTP_HOST and SMTP_FROM are required in production (admin MFA email)"
+  );
+}
+
+if (config.auth.mfaCodeTtlMs > 5 * 60 * 1000) {
+  throw new Error("AUTH_MFA_TTL_MS must not exceed 5 minutes");
+}
+
+if (config.auth.sessionTtlMs > 60 * 60 * 1000) {
+  throw new Error("AUTH_SESSION_TTL_MS must not exceed 1 hour");
+}
+
+if (config.auth.resetTokenTtlMs > 60 * 60 * 1000) {
+  throw new Error("AUTH_RESET_TOKEN_TTL_MS must not exceed 1 hour");
 }
 
 if (config.isProd) {

@@ -8,7 +8,13 @@ import { v4 as uuid } from "uuid";
 import { config } from "../config.js";
 import { db, nowIso } from "../db/index.js";
 import { sniffFileMime } from "../lib/fileSniff.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
+import { requireAuth } from "../middleware/auth.js";
+import {
+  attachAdminPermissions,
+  requireAnyModule,
+  requireModule,
+} from "../middleware/permissions.js";
+import adminUserRoutes from "./adminUsers.js";
 import { validate } from "../middleware/validate.js";
 import { cmsSectionsSchema } from "../schemas/cms.js";
 import {
@@ -62,6 +68,8 @@ function safeOriginalName(name) {
 
 const router = Router();
 router.use(requireAuth);
+router.use(attachAdminPermissions);
+router.use(adminUserRoutes);
 
 const ALLOWED_MIME = new Set([
   "image/jpeg",
@@ -98,7 +106,7 @@ const upload = multer({
   },
 });
 
-router.get("/packs", requireRole("owner"), (_req, res) => {
+router.get("/packs", requireModule("users"), (_req, res) => {
   return res.json({
     items: listPacks(),
     active: getActivePack()?.slug || null,
@@ -108,7 +116,7 @@ router.get("/packs", requireRole("owner"), (_req, res) => {
 
 router.post(
   "/packs/:slug/activate",
-  requireRole("owner"),
+  requireModule("users"),
   (req, res) => {
     if (!config.packMarketplaceEnabled) {
       return res.status(403).json({ error: "marketplace_locked" });
@@ -119,7 +127,7 @@ router.post(
   }
 );
 
-router.get("/settings", requireRole("owner"), (_req, res) => {
+router.get("/settings", requireModule("settings"), (_req, res) => {
   const pack = getActivePack();
   if (!pack) return res.status(404).json({ error: "not_found" });
   return res.json({
@@ -162,7 +170,7 @@ const settingsSchema = z.object({
   social: z.array(socialItemSchema).max(12).optional(),
 });
 
-router.patch("/settings", requireRole("owner"), validate(settingsSchema), (req, res) => {
+router.patch("/settings", requireModule("settings"), validate(settingsSchema), (req, res) => {
   const pack = getActivePack();
   if (!pack) return res.status(404).json({ error: "not_found" });
   const next = { ...pack.settings, ...req.body };
@@ -177,7 +185,7 @@ router.patch("/settings", requireRole("owner"), validate(settingsSchema), (req, 
   });
 });
 
-router.get("/pages", requireRole("owner"), (_req, res) => {
+router.get("/pages", requireModule("pages"), (_req, res) => {
   const pack = getActivePack();
   if (!pack) return res.status(404).json({ error: "not_found" });
   const rows = listPackPages(pack.slug);
@@ -187,7 +195,7 @@ router.get("/pages", requireRole("owner"), (_req, res) => {
   });
 });
 
-router.get("/pages/by-id/:id", requireRole("owner"), (req, res) => {
+router.get("/pages/by-id/:id", requireModule("pages"), (req, res) => {
   const pack = getActivePack();
   const row = getPackPageById(req.params.id);
   if (!row || !pack || row.pack_slug !== pack.slug) {
@@ -210,7 +218,7 @@ const pagePatchSchema = z.object({
   draftSections: cmsSectionsSchema.optional(),
 });
 
-router.patch("/pages/:id", requireRole("owner"), validate(pagePatchSchema), (req, res) => {
+router.patch("/pages/:id", requireModule("pages"), validate(pagePatchSchema), (req, res) => {
   const pack = getActivePack();
   const row = getPackPageById(req.params.id);
   if (!row || !pack || row.pack_slug !== pack.slug) {
@@ -247,7 +255,7 @@ router.patch("/pages/:id", requireRole("owner"), validate(pagePatchSchema), (req
   });
 });
 
-router.post("/pages/:id/publish", requireRole("owner"), (req, res) => {
+router.post("/pages/:id/publish", requireModule("pages"), (req, res) => {
   const pack = getActivePack();
   const row = getPackPageById(req.params.id);
   if (!row || !pack || row.pack_slug !== pack.slug) {
@@ -271,7 +279,7 @@ const createPageSchema = z.object({
   sections: cmsSectionsSchema.default([]),
 });
 
-router.post("/pages", requireRole("owner"), validate(createPageSchema), (req, res) => {
+router.post("/pages", requireModule("pages"), validate(createPageSchema), (req, res) => {
   const pack = getActivePack();
   if (!pack) return res.status(404).json({ error: "not_found" });
   if (!isSafePublicPath(req.body.path)) {
@@ -300,7 +308,7 @@ router.post("/pages", requireRole("owner"), validate(createPageSchema), (req, re
   return res.status(201).json({ id, path: req.body.path, status: "draft" });
 });
 
-router.delete("/pages/:id", requireRole("owner"), (req, res) => {
+router.delete("/pages/:id", requireModule("pages"), (req, res) => {
   const pack = getActivePack();
   const row = getPackPageById(req.params.id);
   if (!row || !pack || row.pack_slug !== pack.slug) {
@@ -313,7 +321,7 @@ router.delete("/pages/:id", requireRole("owner"), (req, res) => {
   return res.status(204).end();
 });
 
-router.get("/media", requireRole("owner"), (_req, res) => {
+router.get("/media", requireModule("media"), (_req, res) => {
   const rows = db
     .prepare(
       "SELECT id, filename, original_name, mime, size, created_at, created_by FROM media ORDER BY created_at DESC"
@@ -324,7 +332,7 @@ router.get("/media", requireRole("owner"), (_req, res) => {
 
 router.post(
   "/media",
-  requireRole("owner"),
+  requireModule("media"),
   mediaUploadLimiter,
   (req, res) => {
     upload.single("file")(req, res, (err) => {
@@ -389,7 +397,7 @@ router.post(
   }
 );
 
-router.delete("/media/:id", requireRole("owner"), (req, res) => {
+router.delete("/media/:id", requireModule("media"), (req, res) => {
   const row = db
     .prepare("SELECT id, filename FROM media WHERE id = ?")
     .get(req.params.id);
@@ -410,7 +418,7 @@ router.delete("/media/:id", requireRole("owner"), (req, res) => {
   return res.status(204).end();
 });
 
-router.get("/contact-messages", requireRole("owner", "hr"), (req, res) => {
+router.get("/contact-messages", requireModule("messages"), (req, res) => {
   const status = req.query.status;
   const rows = status
     ? db
@@ -426,7 +434,7 @@ router.get("/contact-messages", requireRole("owner", "hr"), (req, res) => {
 
 router.patch(
   "/contact-messages/:id",
-  requireRole("owner", "hr"),
+  requireModule("messages"),
   validate(z.object({ status: z.enum(["new", "read", "replied", "archived"]) })),
   (req, res) => {
     const info = db
@@ -437,7 +445,10 @@ router.patch(
   }
 );
 
-router.get("/alerts/summary", requireRole("owner", "hr"), (_req, res) => {
+router.get(
+  "/alerts/summary",
+  requireAnyModule("messages", "applications", "pages", "hr"),
+  (_req, res) => {
   const newCount = db
     .prepare("SELECT COUNT(*) AS c FROM applications WHERE status = 'new'")
     .get().c;
@@ -465,7 +476,7 @@ router.get("/alerts/summary", requireRole("owner", "hr"), (_req, res) => {
   });
 });
 
-router.get("/applications", requireRole("owner", "hr"), (req, res) => {
+router.get("/applications", requireModule("applications"), (req, res) => {
   const status = req.query.status;
   const rows = status
     ? db
@@ -477,7 +488,7 @@ router.get("/applications", requireRole("owner", "hr"), (req, res) => {
   return res.json({ items: rows });
 });
 
-router.get("/applications/:id", requireRole("owner", "hr"), (req, res) => {
+router.get("/applications/:id", requireModule("applications"), (req, res) => {
   const app = db.prepare("SELECT * FROM applications WHERE id = ?").get(req.params.id);
   if (!app) return res.status(404).json({ error: "not_found" });
   const events = db
@@ -497,7 +508,7 @@ router.get("/applications/:id", requireRole("owner", "hr"), (req, res) => {
   });
 });
 
-router.get("/applications/:id/cv", requireRole("owner", "hr"), (req, res) => {
+router.get("/applications/:id/cv", requireModule("applications"), (req, res) => {
   const app = db
     .prepare(
       "SELECT id, cv_filename, cv_original_name, cv_mime FROM applications WHERE id = ?"
@@ -541,7 +552,11 @@ const statusSchema = z.object({
   note: z.string().max(1000).optional(),
 });
 
-router.patch("/applications/:id/status", requireRole("owner", "hr"), validate(statusSchema), async (req, res) => {
+router.patch(
+  "/applications/:id/status",
+  requireModule("applications"),
+  validate(statusSchema),
+  async (req, res) => {
   const app = db.prepare("SELECT * FROM applications WHERE id = ?").get(req.params.id);
   if (!app) return res.status(404).json({ error: "not_found" });
   const now = nowIso();
@@ -575,14 +590,17 @@ router.patch("/applications/:id/status", requireRole("owner", "hr"), validate(st
   return res.json({ ok: true, status: req.body.status });
 });
 
-router.get("/whatsapp/conversations", requireRole("owner"), (_req, res) => {
+router.get("/whatsapp/conversations", requireModule("whatsapp"), (_req, res) => {
   const items = db
     .prepare("SELECT * FROM wa_conversations ORDER BY updated_at DESC LIMIT 100")
     .all();
   return res.json({ items, enabled: config.whatsapp.enabled });
 });
 
-router.get("/whatsapp/conversations/:id/messages", requireRole("owner"), (req, res) => {
+router.get(
+  "/whatsapp/conversations/:id/messages",
+  requireModule("whatsapp"),
+  (req, res) => {
   const items = db
     .prepare(
       "SELECT * FROM wa_messages WHERE conversation_id = ? ORDER BY created_at ASC LIMIT 500"
@@ -593,7 +611,7 @@ router.get("/whatsapp/conversations/:id/messages", requireRole("owner"), (req, r
 
 router.post(
   "/whatsapp/conversations/:id/messages",
-  requireRole("owner"),
+  requireModule("whatsapp"),
   validate(z.object({ body: z.string().trim().min(1).max(4000) })),
   async (req, res) => {
     const conversation = db

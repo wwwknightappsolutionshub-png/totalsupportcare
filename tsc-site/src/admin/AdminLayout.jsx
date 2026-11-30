@@ -29,8 +29,9 @@ function AdminShell({ user, onLogout }) {
       : false
   );
   const navId = useId();
-  const isOwner = user.role === "owner";
-  const isHr = user.role === "hr";
+  const perms = user.permissions || {};
+  const can = (key) => user.role === "owner" || Boolean(perms[key]);
+  const isHr = user.role === "hr" && !can("pages");
   const brand = pack?.name || "Total Support Care";
   const title = isHr ? `${brand} HR` : "Site Admin";
 
@@ -129,60 +130,87 @@ function AdminShell({ user, onLogout }) {
         </div>
         <p className="admin-nav__section">{brand}</p>
 
-        {isOwner ? (
+        {can("users") || can("pages") || can("settings") || can("media") || can("whatsapp") ? (
           <>
             <p className="admin-nav__section">Site</p>
             <NavLink to="/admin" end className={navClass}>
               Overview
             </NavLink>
-            <NavLink to="/admin/pages" className={navClass}>
-              Site CMS
-            </NavLink>
-            <NavLink to="/admin/settings" className={navClass}>
-              Settings
-            </NavLink>
-            <NavLink to="/admin/media" className={navClass}>
-              Media
-            </NavLink>
-            <NavLink to="/admin/whatsapp" className={navClass}>
-              WhatsApp CRM
-            </NavLink>
+            {can("users") ? (
+              <NavLink to="/admin/users" className={navClass}>
+                Team users
+              </NavLink>
+            ) : null}
+            {can("pages") ? (
+              <NavLink to="/admin/pages" className={navClass}>
+                Site CMS
+              </NavLink>
+            ) : null}
+            {can("settings") ? (
+              <NavLink to="/admin/settings" className={navClass}>
+                Settings
+              </NavLink>
+            ) : null}
+            {can("media") ? (
+              <NavLink to="/admin/media" className={navClass}>
+                Media
+              </NavLink>
+            ) : null}
+            {can("whatsapp") ? (
+              <NavLink to="/admin/whatsapp" className={navClass}>
+                WhatsApp CRM
+              </NavLink>
+            ) : null}
           </>
         ) : null}
 
-        <p className="admin-nav__section">People &amp; HR</p>
-        {isHr ? (
-          <NavLink to="/admin" end className={navClass}>
-            HR Home
-          </NavLink>
-        ) : (
-          <NavLink to="/admin/hr" className={navClass}>
-            HR Home
-          </NavLink>
-        )}
-        <NavLink to="/admin/applications" className={navRowClass}>
-          <span>Recruitment</span>
-          <NavBadge count={newApplications} />
-        </NavLink>
-        <NavLink to="/admin/hr/staff" className={navClass}>
-          Staff files
-        </NavLink>
-        <NavLink to="/admin/hr/training" className={navClass}>
-          Training
-        </NavLink>
-        <NavLink to="/admin/hr/absences" className={navClass}>
-          Absence
-        </NavLink>
-        <NavLink to="/admin/hr/tasks" className={navClass}>
-          Tasks
-        </NavLink>
-        <NavLink to="/admin/hr/reports" className={navClass}>
-          Reports
-        </NavLink>
-        <NavLink to="/admin/messages" className={navRowClass}>
-          <span>Enquiries</span>
-          <NavBadge count={newEnquiries} />
-        </NavLink>
+        {can("hr") || can("applications") || can("messages") ? (
+          <>
+            <p className="admin-nav__section">People &amp; HR</p>
+            {can("hr") ? (
+              isHr ? (
+                <NavLink to="/admin" end className={navClass}>
+                  HR Home
+                </NavLink>
+              ) : (
+                <NavLink to="/admin/hr" className={navClass}>
+                  HR Home
+                </NavLink>
+              )
+            ) : null}
+            {can("applications") ? (
+              <NavLink to="/admin/applications" className={navRowClass}>
+                <span>Recruitment</span>
+                <NavBadge count={newApplications} />
+              </NavLink>
+            ) : null}
+            {can("hr") ? (
+              <>
+                <NavLink to="/admin/hr/staff" className={navClass}>
+                  Staff files
+                </NavLink>
+                <NavLink to="/admin/hr/training" className={navClass}>
+                  Training
+                </NavLink>
+                <NavLink to="/admin/hr/absences" className={navClass}>
+                  Absence
+                </NavLink>
+                <NavLink to="/admin/hr/tasks" className={navClass}>
+                  Tasks
+                </NavLink>
+                <NavLink to="/admin/hr/reports" className={navClass}>
+                  Reports
+                </NavLink>
+              </>
+            ) : null}
+            {can("messages") ? (
+              <NavLink to="/admin/messages" className={navRowClass}>
+                <span>Enquiries</span>
+                <NavBadge count={newEnquiries} />
+              </NavLink>
+            ) : null}
+          </>
+        ) : null}
 
         <button type="button" className="admin-nav__logout" onClick={onLogout}>
           Sign out

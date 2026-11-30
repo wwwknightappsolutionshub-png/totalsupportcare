@@ -2,6 +2,10 @@ import jwt from "jsonwebtoken";
 import { config } from "../config.js";
 import { db } from "../db/index.js";
 
+function sessionTtlSeconds() {
+  return Math.max(60, Math.floor(config.auth.sessionTtlMs / 1000));
+}
+
 export function signAdminToken(user) {
   const sessionVersion = Number(user.session_version || 0);
   return jwt.sign(
@@ -12,7 +16,7 @@ export function signAdminToken(user) {
       sv: sessionVersion,
     },
     config.jwtSecret,
-    { expiresIn: "8h", algorithm: "HS256" }
+    { expiresIn: sessionTtlSeconds(), algorithm: "HS256" }
   );
 }
 
@@ -22,7 +26,7 @@ export function setSessionCookie(res, token) {
     secure: config.cookieSecure || config.isProd,
     sameSite: "lax",
     path: "/",
-    maxAge: 8 * 60 * 60 * 1000,
+    maxAge: config.auth.sessionTtlMs,
   });
 }
 
@@ -61,10 +65,11 @@ export function requireAuth(req, res, next) {
     });
     const row = db
       .prepare(
-        "SELECT id, email, role, session_version FROM admin_users WHERE id = ?"
+        `SELECT id, email, role, session_version, permissions_json, is_active
+         FROM admin_users WHERE id = ?`
       )
       .get(payload.sub);
-    if (!row) {
+    if (!row || !row.is_active) {
       clearSessionCookie(res);
       return res.status(401).json({ error: "unauthorized" });
     }
@@ -78,6 +83,8 @@ export function requireAuth(req, res, next) {
       email: row.email,
       role: row.role,
       session_version: currentSv,
+      permissions_json: row.permissions_json,
+      is_active: row.is_active,
     };
     return next();
   } catch {

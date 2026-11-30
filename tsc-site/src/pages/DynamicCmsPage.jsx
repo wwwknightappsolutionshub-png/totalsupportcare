@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import PublicNotFound from "./PublicNotFound";
 import { useCmsPage, useSite } from "../context/SiteContext";
 import Seo from "../seo/Seo";
 import { seoForPath } from "../seo/pageMeta";
@@ -283,28 +284,10 @@ export default function DynamicCmsPage() {
 
   if (error || !page) {
     return (
-      <div className="section section-paper">
-        <Seo
-          title="Page not found | Total Support Care"
-          description="This Total Support Care page is not published or does not exist."
-          path={path}
-          noindex
-        />
-        <div className="section-inner cms-dyn-prose">
-          <p className="section-kicker">Page unavailable</p>
-          <h1 className="section-title">This page isn’t published yet</h1>
-          <p className="section-lead">
-            If you just created it in the CMS, open Site CMS, finish editing the
-            blocks, then click Publish. Draft pages are not shown on the public
-            site.
-          </p>
-          <p>
-            <Link className="btn btn-solid" to="/">
-              Back to home
-            </Link>
-          </p>
-        </div>
-      </div>
+      <PublicNotFound
+        title="This page isn’t available"
+        message="We couldn’t find that page. It may be unpublished, moved, or never existed."
+      />
     );
   }
 

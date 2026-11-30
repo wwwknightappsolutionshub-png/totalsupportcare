@@ -72,6 +72,28 @@ export const api = {
   applicationCvUrl: (id) => `${API_BASE}/api/admin/applications/${id}/cv`,
   login: (body) =>
     request("/api/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  verifyMfa: (body) =>
+    request("/api/auth/login/mfa-verify", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  reportPageMiss: (path) =>
+    request("/api/public/page-miss", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+  adminUsersMeta: () => request("/api/admin/users/meta"),
+  adminUsers: () => request("/api/admin/users"),
+  createAdminUser: (body) =>
+    request("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  patchAdminUser: (id, body) =>
+    request(`/api/admin/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   me: () => request("/api/auth/me"),
   changePassword: (body) =>

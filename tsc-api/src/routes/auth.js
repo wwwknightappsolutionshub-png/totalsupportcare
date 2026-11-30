@@ -14,6 +14,9 @@ import {
   setSessionCookie,
   signAdminToken,
 } from "../middleware/auth.js";
+import { revokeAllAdminSessions } from "../services/session.js";
+import { resolvePermissions } from "../services/permissions.js";
+import { beginEmailMfa, verifyEmailMfa } from "../services/mfa.js";
 import { validate } from "../middleware/validate.js";
 import { loginSchema } from "../schemas/public.js";
 import { emailField } from "../schemas/primitives.js";
@@ -35,6 +38,14 @@ const DUMMY_HASH = bcrypt.hashSync(
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "too_many_attempts" },
+});
+
+const mfaVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 12,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "too_many_attempts" },
@@ -79,6 +90,14 @@ const resetRequestSchema = z.object({
   email: emailField,
 });
 
+const mfaVerifySchema = z.object({
+  challengeId: z.string().uuid(),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, { message: "invalid_mfa_code" }),
+});
+
 const resetCompleteSchema = z.object({
   token: z.string().min(20).max(200),
   newPassword: z
@@ -102,7 +121,7 @@ function sendLocked(res, status) {
   });
 }
 
-router.post("/login", loginLimiter, validate(loginSchema), (req, res) => {
+router.post("/login", loginLimiter, validate(loginSchema), async (req, res) => {
   const email = req.body.email;
   const ip = getClientIp(req);
   const lock = getLockStatus({ email, ip });
@@ -110,7 +129,8 @@ router.post("/login", loginLimiter, validate(loginSchema), (req, res) => {
 
   const user = db
     .prepare(
-      "SELECT id, email, password_hash, role, session_version FROM admin_users WHERE email = ?"
+      `SELECT id, email, password_hash, role, session_version, is_active
+       FROM admin_users WHERE email = ?`
     )
     .get(email);
 
@@ -123,19 +143,66 @@ router.post("/login", loginLimiter, validate(loginSchema), (req, res) => {
     return res.status(401).json({ error: "invalid_credentials" });
   }
 
+  if (!user.is_active) {
+    return res.status(403).json({ error: "account_disabled" });
+  }
+
   clearAuthFailures({ email, ip });
-  // Single active session: bump version so any other device/browser is invalidated.
-  const sessionUser = bumpSessionVersion(user.id);
-  const token = signAdminToken(sessionUser || user);
-  setSessionCookie(res, token);
-  return res.json({
-    user: {
-      id: sessionUser.id,
-      email: sessionUser.email,
-      role: sessionUser.role,
-    },
-  });
+
+  try {
+    const mfa = await beginEmailMfa({ user, ip });
+    const payload = {
+      mfaRequired: true,
+      challengeId: mfa.challengeId,
+      expiresAt: mfa.expiresAt,
+      email: user.email,
+    };
+    if (!config.isProd && mfa.devCode) {
+      payload.devMfaCode = mfa.devCode;
+    }
+    return res.json(payload);
+  } catch (err) {
+    console.error("[auth:login:mfa]", err);
+    return res.status(503).json({ error: "mfa_delivery_failed" });
+  }
 });
+
+router.post(
+  "/login/mfa-verify",
+  mfaVerifyLimiter,
+  validate(mfaVerifySchema),
+  (req, res) => {
+    const ip = getClientIp(req);
+    const lock = getLockStatus({ email: null, ip });
+    if (lock.locked) return sendLocked(res, lock);
+
+    const result = verifyEmailMfa({
+      challengeId: req.body.challengeId,
+      code: req.body.code,
+      ip,
+    });
+
+    if (!result.ok) {
+      if (result.error === "invalid_mfa_code") {
+        recordAuthFailure({ email: null, ip });
+      }
+      return res.status(400).json({ error: result.error || "mfa_failed" });
+    }
+
+    clearAuthFailures({ email: result.user.email, ip });
+    const sessionUser = revokeAllAdminSessions(result.user.id);
+    const token = signAdminToken(sessionUser || result.user);
+    setSessionCookie(res, token);
+    return res.json({
+      user: {
+        id: sessionUser.id,
+        email: sessionUser.email,
+        role: sessionUser.role,
+        permissions: resolvePermissions(sessionUser),
+      },
+    });
+  }
+);
 
 router.post("/logout", (req, res) => {
   const token = req.cookies?.[config.cookieName];
@@ -144,7 +211,9 @@ router.post("/logout", (req, res) => {
       const payload = jwt.verify(token, config.jwtSecret, {
         algorithms: ["HS256"],
       });
-      if (payload?.sub) bumpSessionVersion(payload.sub);
+      if (payload?.sub) {
+        revokeAllAdminSessions(payload.sub);
+      }
     } catch {
       /* ignore invalid/expired cookies */
     }
@@ -154,7 +223,12 @@ router.post("/logout", (req, res) => {
 });
 
 router.get("/me", requireAuth, (req, res) => {
-  return res.json({ user: req.admin });
+  return res.json({
+    user: {
+      ...req.admin,
+      permissions: resolvePermissions(req.admin),
+    },
+  });
 });
 
 router.post(
@@ -191,10 +265,9 @@ router.post(
     ).run(passwordHash, now, user.id);
 
     clearAuthFailures({ email, ip });
-    const rotated = bumpSessionVersion(user.id);
-    const token = signAdminToken(rotated || user);
-    setSessionCookie(res, token);
-    return res.json({ ok: true });
+    revokeAllAdminSessions(user.id);
+    clearSessionCookie(res);
+    return res.json({ ok: true, signedOut: true });
   }
 );
 
@@ -304,11 +377,11 @@ router.post(
       ).run(row.user_id);
     });
     tx();
-    bumpSessionVersion(row.user_id);
+    revokeAllAdminSessions(row.user_id);
 
     clearAuthFailures({ email: row.email, ip });
     clearSessionCookie(res);
-    return res.json({ ok: true });
+    return res.json({ ok: true, signedOut: true });
   }
 );
 

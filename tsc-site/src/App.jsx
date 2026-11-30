@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import Layout from "./components/Layout";
+import RouteErrorBoundary from "./components/RouteErrorBoundary";
 import { ToastProvider } from "./components/Toast";
 import { SiteProvider, useSite } from "./context/SiteContext";
 import About from "./pages/About";
@@ -11,7 +12,7 @@ import News from "./pages/News";
 import Opportunities from "./pages/Opportunities";
 import Services from "./pages/Services";
 import DynamicCmsPage from "./pages/DynamicCmsPage";
-import { OwnerOnly } from "./admin/OwnerOnly";
+import { PermissionGate } from "./admin/PermissionGate";
 
 const AdminLogin = lazy(() => import("./admin/AdminLogin"));
 const AdminLayout = lazy(() => import("./admin/AdminLayout"));
@@ -22,6 +23,7 @@ const AdminMessages = lazy(() => import("./admin/AdminMessages"));
 const AdminWhatsApp = lazy(() => import("./admin/AdminWhatsApp"));
 const AdminMedia = lazy(() => import("./admin/AdminMedia"));
 const AdminSettings = lazy(() => import("./admin/AdminSettings"));
+const AdminUsers = lazy(() => import("./admin/AdminUsers"));
 const HrHome = lazy(() => import("./hr/HrHome"));
 const HrStaff = lazy(() => import("./hr/HrStaff"));
 const HrTraining = lazy(() => import("./hr/HrTraining"));
@@ -45,147 +47,175 @@ function PublicRoutes() {
   }
 
   return (
-    <Routes>
-      <Route
-        path="/admin/login"
-        element={
-          <Suspense fallback={<AdminRouteFallback />}>
-            <AdminLogin />
-          </Suspense>
-        }
-      />
-      <Route
-        path="/admin"
-        element={
-          <Suspense fallback={<AdminRouteFallback />}>
-            <AdminLayout />
-          </Suspense>
-        }
-      >
+    <RouteErrorBoundary>
+      <Routes>
         <Route
-          index
+          path="/admin/login"
           element={
             <Suspense fallback={<AdminRouteFallback />}>
-              <AdminHome />
+              <AdminLogin />
             </Suspense>
           }
         />
         <Route
-          path="pages"
+          path="/admin"
           element={
-            <OwnerOnly>
+            <Suspense fallback={<AdminRouteFallback />}>
+              <AdminLayout />
+            </Suspense>
+          }
+        >
+          <Route
+            index
+            element={
               <Suspense fallback={<AdminRouteFallback />}>
-                <AdminPages />
+                <AdminHome />
               </Suspense>
-            </OwnerOnly>
-          }
-        />
-        <Route
-          path="settings"
-          element={
-            <OwnerOnly>
-              <Suspense fallback={<AdminRouteFallback />}>
-                <AdminSettings />
-              </Suspense>
-            </OwnerOnly>
-          }
-        />
-        <Route
-          path="media"
-          element={
-            <OwnerOnly>
-              <Suspense fallback={<AdminRouteFallback />}>
-                <AdminMedia />
-              </Suspense>
-            </OwnerOnly>
-          }
-        />
-        <Route
-          path="whatsapp"
-          element={
-            <OwnerOnly>
-              <Suspense fallback={<AdminRouteFallback />}>
-                <AdminWhatsApp />
-              </Suspense>
-            </OwnerOnly>
-          }
-        />
-        <Route
-          path="applications"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <AdminApplications />
-            </Suspense>
-          }
-        />
-        <Route
-          path="messages"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <AdminMessages />
-            </Suspense>
-          }
-        />
-        <Route
-          path="hr"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <HrHome />
-            </Suspense>
-          }
-        />
-        <Route
-          path="hr/staff"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <HrStaff />
-            </Suspense>
-          }
-        />
-        <Route
-          path="hr/training"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <HrTraining />
-            </Suspense>
-          }
-        />
-        <Route
-          path="hr/absences"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <HrAbsences />
-            </Suspense>
-          }
-        />
-        <Route
-          path="hr/tasks"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <HrTasks />
-            </Suspense>
-          }
-        />
-        <Route
-          path="hr/reports"
-          element={
-            <Suspense fallback={<AdminRouteFallback />}>
-              <HrReports />
-            </Suspense>
-          }
-        />
-      </Route>
+            }
+          />
+          <Route
+            path="users"
+            element={
+              <PermissionGate module="users">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <AdminUsers />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="pages"
+            element={
+              <PermissionGate module="pages">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <AdminPages />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="settings"
+            element={
+              <PermissionGate module="settings">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <AdminSettings />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="media"
+            element={
+              <PermissionGate module="media">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <AdminMedia />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="whatsapp"
+            element={
+              <PermissionGate module="whatsapp">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <AdminWhatsApp />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="applications"
+            element={
+              <PermissionGate module="applications">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <AdminApplications />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="messages"
+            element={
+              <PermissionGate module="messages">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <AdminMessages />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="hr"
+            element={
+              <PermissionGate module="hr">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <HrHome />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="hr/staff"
+            element={
+              <PermissionGate module="hr">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <HrStaff />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="hr/training"
+            element={
+              <PermissionGate module="hr">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <HrTraining />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="hr/absences"
+            element={
+              <PermissionGate module="hr">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <HrAbsences />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="hr/tasks"
+            element={
+              <PermissionGate module="hr">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <HrTasks />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="hr/reports"
+            element={
+              <PermissionGate module="hr">
+                <Suspense fallback={<AdminRouteFallback />}>
+                  <HrReports />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+        </Route>
 
-      <Route element={<Layout />}>
-        <Route index element={<Home />} />
-        <Route path="about" element={<About />} />
-        <Route path="services" element={<Services />} />
-        <Route path="news" element={<News />} />
-        <Route path="opportunities" element={<Opportunities />} />
-        <Route path="contact" element={<Contact />} />
-        <Route path="*" element={<DynamicCmsPage />} />
-      </Route>
-    </Routes>
+        <Route element={<Layout />}>
+          <Route index element={<Home />} />
+          <Route path="about" element={<About />} />
+          <Route path="services" element={<Services />} />
+          <Route path="news" element={<News />} />
+          <Route path="opportunities" element={<Opportunities />} />
+          <Route path="contact" element={<Contact />} />
+          <Route path="*" element={<DynamicCmsPage />} />
+        </Route>
+      </Routes>
+    </RouteErrorBoundary>
   );
 }
 
