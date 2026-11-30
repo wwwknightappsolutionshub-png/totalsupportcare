@@ -17,6 +17,7 @@ import {
 import { revokeAllAdminSessions } from "../services/session.js";
 import { resolvePermissions } from "../services/permissions.js";
 import { beginEmailMfa, verifyEmailMfa } from "../services/mfa.js";
+import { sendTransactionalEmail } from "../services/mail.js";
 import { validate } from "../middleware/validate.js";
 import { loginSchema } from "../schemas/public.js";
 import { emailField } from "../schemas/primitives.js";
@@ -162,6 +163,10 @@ router.post("/login", loginLimiter, validate(loginSchema), async (req, res) => {
     }
     return res.json(payload);
   } catch (err) {
+    if (err?.message === "mfa_ip_unavailable") {
+      console.error("[auth:login:mfa] client IP unavailable behind proxy");
+      return res.status(503).json({ error: "mfa_unavailable" });
+    }
     console.error("[auth:login:mfa]", err);
     return res.status(503).json({ error: "mfa_delivery_failed" });
   }
@@ -183,8 +188,15 @@ router.post(
     });
 
     if (!result.ok) {
-      if (result.error === "invalid_mfa_code") {
-        recordAuthFailure({ email: null, ip });
+      if (
+        result.error === "invalid_mfa_code" ||
+        result.error === "invalid_or_expired_mfa"
+      ) {
+        const failure = recordAuthFailure({
+          email: result.lockoutEmail || null,
+          ip,
+        });
+        if (failure.locked) return sendLocked(res, failure);
       }
       return res.status(400).json({ error: result.error || "mfa_failed" });
     }
@@ -225,7 +237,9 @@ router.post("/logout", (req, res) => {
 router.get("/me", requireAuth, (req, res) => {
   return res.json({
     user: {
-      ...req.admin,
+      id: req.admin.id,
+      email: req.admin.email,
+      role: req.admin.role,
       permissions: resolvePermissions(req.admin),
     },
   });
@@ -279,7 +293,7 @@ router.post(
   "/request-password-reset",
   resetRequestLimiter,
   validate(resetRequestSchema),
-  (req, res) => {
+  async (req, res) => {
     const email = req.body.email;
     const ip = getClientIp(req);
     const lock = getLockStatus({ email, ip });
@@ -308,14 +322,32 @@ router.post(
          VALUES (?, ?, ?, ?, NULL, ?)`
       ).run(uuid(), user.id, tokenHash, expires, now);
 
-      // Never log raw tokens in production (SMTP not wired yet).
-      if (!config.isProd) {
-        console.info(
-          `[auth:password-reset] email=${user.email} token=${rawToken} expires=${expires}`
-        );
-      } else {
+      const siteBase =
+        config.publicSiteUrl ||
+        config.appOrigins.find((o) => o.startsWith("http")) ||
+        "";
+      const resetLink = siteBase
+        ? `${siteBase}/admin/login?token=${encodeURIComponent(rawToken)}`
+        : null;
+      const brand = "Total Support Care";
+      const minutes = Math.max(1, Math.round(config.auth.resetTokenTtlMs / 60_000));
+
+      if (config.isProd && resetLink) {
+        try {
+          await sendTransactionalEmail({
+            to: user.email,
+            subject: `${brand} — reset your password`,
+            text: `${brand} password reset\n\nOpen this link within ${minutes} minutes (one use):\n${resetLink}\n\nIf you did not request this, ignore this email.`,
+          });
+        } catch (mailErr) {
+          console.error("[auth:password-reset:mail]", mailErr);
+        }
         console.info(
           `[auth:password-reset] issued for ${user.email} expires=${expires}`
+        );
+      } else if (!config.isProd) {
+        console.info(
+          `[auth:password-reset] email=${user.email} token=${rawToken} expires=${expires}`
         );
       }
     } else {

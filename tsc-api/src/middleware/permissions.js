@@ -31,3 +31,13 @@ export function requireAnyModule(...moduleKeys) {
     return next();
   };
 }
+
+export function requireOwnerRole(req, res, next) {
+  if (!req.admin) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  if (req.admin.role !== "owner") {
+    return res.status(403).json({ error: "owner_required" });
+  }
+  return next();
+}

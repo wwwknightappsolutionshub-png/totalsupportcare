@@ -40,8 +40,8 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     pages: true,
     media: true,
     settings: false,
-    messages: false,
-    applications: false,
+    messages: true,
+    applications: true,
     whatsapp: false,
     hr: false,
     users: false,
@@ -93,4 +93,19 @@ export function canAccessModule(user, moduleKey) {
   if (user.role === "owner") return true;
   const perms = resolvePermissions(user);
   return Boolean(perms[moduleKey]);
+}
+
+export function isOwnerUser(user) {
+  return user?.role === "owner";
+}
+
+/**
+ * Strip privilege-bearing module flags unless the actor is owner.
+ * Prevents delegated admins from minting new team managers.
+ */
+export function sanitizeCustomPermissions(actor, permissions) {
+  const normalized = normalizePermissionsInput(permissions);
+  if (isOwnerUser(actor)) return normalized;
+  if (normalized.users) delete normalized.users;
+  return normalized;
 }

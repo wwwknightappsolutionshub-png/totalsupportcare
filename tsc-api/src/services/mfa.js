@@ -26,6 +26,10 @@ export function invalidateUserMfaChallenges(userId) {
  * After valid password: create challenge, email code, return opaque challenge id.
  */
 export async function beginEmailMfa({ user, ip }) {
+  if (config.isProd && (!ip || ip === "unknown")) {
+    throw new Error("mfa_ip_unavailable");
+  }
+
   invalidateUserMfaChallenges(user.id);
 
   const rawCode = generateCode();
@@ -85,7 +89,11 @@ export function verifyEmailMfa({ challengeId, code, ip }) {
     )
     .get(challengeId);
 
-  const fail = (error) => ({ ok: false, error });
+  const fail = (error, lockoutEmail) => ({
+    ok: false,
+    error,
+    lockoutEmail: lockoutEmail || undefined,
+  });
 
   if (!row || row.used_at) return fail("invalid_or_expired_mfa");
   if (new Date(row.expires_at).getTime() <= Date.now()) {
@@ -95,9 +103,19 @@ export function verifyEmailMfa({ challengeId, code, ip }) {
     return fail("invalid_or_expired_mfa");
   }
 
-  if (config.isProd && row.ip && ip && row.ip !== ip) {
-    recordMfaAttempt(challengeId);
-    return fail("invalid_mfa_code");
+  let lockoutEmail;
+  if (row?.user_id) {
+    const acct = db
+      .prepare("SELECT email FROM admin_users WHERE id = ?")
+      .get(row.user_id);
+    lockoutEmail = acct?.email;
+  }
+
+  if (config.isProd) {
+    if (!row.ip || !ip || ip === "unknown" || row.ip !== ip) {
+      recordMfaAttempt(challengeId);
+      return fail("invalid_mfa_code", lockoutEmail);
+    }
   }
 
   const submitted = hashCode(String(code || "").trim());
@@ -107,7 +125,10 @@ export function verifyEmailMfa({ challengeId, code, ip }) {
 
   if (!valid) {
     const burned = recordMfaAttempt(challengeId);
-    return fail(burned ? "invalid_or_expired_mfa" : "invalid_mfa_code");
+    return fail(
+      burned ? "invalid_or_expired_mfa" : "invalid_mfa_code",
+      lockoutEmail
+    );
   }
 
   const now = nowIso();

@@ -57,6 +57,9 @@ export const config = {
     "info@totalsupportcare.co.uk",
   hrNotifyPhone: process.env.HR_NOTIFY_PHONE || "",
   cookieSecure: process.env.COOKIE_SECURE === "true",
+  publicSiteUrl: (process.env.PUBLIC_SITE_URL || "")
+    .trim()
+    .replace(/\/$/, ""),
   cookieName: "tsc_admin_session",
   dbPath: path.join(rootDir, "data", "tsc.db"),
   secretsDir,
@@ -172,6 +175,10 @@ if (config.auth.sessionTtlMs > 60 * 60 * 1000) {
 
 if (config.auth.resetTokenTtlMs > 60 * 60 * 1000) {
   throw new Error("AUTH_RESET_TOKEN_TTL_MS must not exceed 1 hour");
+}
+
+if (config.isProd && !config.publicSiteUrl) {
+  throw new Error("PUBLIC_SITE_URL is required in production (password reset links)");
 }
 
 if (config.isProd) {
